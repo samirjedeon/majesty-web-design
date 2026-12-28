@@ -40,7 +40,10 @@ final class CoupleStore: ObservableObject {
     /// Alarm whose voice message should play after being opened from the alarm.
     @Published var openedAlarmID: String?
 
-    private let db = Firestore.firestore()
+    /// Sample-data preview (see DemoMode): no listeners, no writes.
+    var isDemo = false
+
+    private var db: Firestore { Firestore.firestore() }
     private var listeners: [ListenerRegistration] = []
     private var liveListener: ListenerRegistration?
     private var liveFor: String?
@@ -87,6 +90,7 @@ final class CoupleStore: ObservableObject {
     // MARK: Lifecycle
 
     func start() {
+        guard !isDemo else { return }
         listeners.append(root.addSnapshotListener { [weak self] snap, _ in
             Task { @MainActor in
                 guard let self, let snap, snap.exists, let data = snap.data() else { return }
@@ -184,6 +188,7 @@ final class CoupleStore: ObservableObject {
 
     /// Called as the app enters / leaves the foreground.
     func setActive(_ active: Bool) {
+        guard !isDemo else { return }
         appActive = active
         pulse?.invalidate()
         pulse = nil
@@ -219,6 +224,7 @@ final class CoupleStore: ObservableObject {
     }
 
     private func writeLive() {
+        guard !isDemo else { return }
         root.collection("live").document(me).setData([
             "holding": holding, "active": appActive, "seen": FieldValue.serverTimestamp(),
         ])
@@ -254,6 +260,7 @@ final class CoupleStore: ObservableObject {
         let key = type + (kind?.rawValue ?? "")
         if throttle > 0, let last = lastSent[key], Date().timeIntervalSince(last) < throttle { return false }
         lastSent[key] = Date()
+        guard !isDemo else { return true }
         var data: [String: Any] = [
             "type": type, "from": me, "to": partnerUid,
             "status": DeliveryStatus.sent.rawValue, "createdAt": FieldValue.serverTimestamp(),
@@ -311,7 +318,7 @@ final class CoupleStore: ObservableObject {
     // MARK: Alarms
 
     func createAlarm(fireAt: Date, instant: Bool, label: String, sound: String, voiceFile: URL?) async throws {
-        guard let partnerUid else { return }
+        guard let partnerUid, !isDemo else { return }
         let id = UUID().uuidString
         var data: [String: Any] = [
             "from": me, "to": partnerUid, "status": DeliveryStatus.sent.rawValue,
@@ -331,12 +338,14 @@ final class CoupleStore: ObservableObject {
     }
 
     func cancelAlarm(_ alarm: WakeAlarm) {
+        guard !isDemo else { return }
         root.collection("alarms").document(alarm.id)
             .updateData(["status": DeliveryStatus.cancelled.rawValue, "cancelledAt": FieldValue.serverTimestamp()])
     }
 
     /// "I'm Awake" from inside the app.
     func acknowledge(_ alarm: WakeAlarm) {
+        guard !isDemo else { return }
         if ringing?.id == alarm.id { ringing = nil }
         AudioService.shared.stopPlayback()
         Haptics.shared.success()
@@ -354,6 +363,7 @@ final class CoupleStore: ObservableObject {
 
     /// Makes this iPhone match what the server says about alarms meant for me.
     func reconcileAlarms() {
+        guard !isDemo else { return }
         var keep = Set<String>()
         for a in alarms where a.to == me {
             if a.isOpen, a.sound == AlarmSound.voice { keep.insert(a.id) }
@@ -384,6 +394,7 @@ final class CoupleStore: ObservableObject {
     // MARK: Memories, voice notes, daily notes
 
     func addMemory(_ image: UIImage, caption: String) async throws {
+        guard !isDemo else { return }
         guard let packed = image.jpeg(maxSide: 1800) else { return }
         let id = UUID().uuidString
         let path = "couples/\(cid)/memories/\(id).jpg"
@@ -398,11 +409,13 @@ final class CoupleStore: ObservableObject {
     }
 
     func deleteMemory(_ memory: Memory) async {
+        guard !isDemo else { return }
         try? await root.collection("memories").document(memory.id).delete()
         try? await Storage.storage().reference(withPath: memory.path).delete()
     }
 
     func addVoiceNote(file: URL, duration: Double) async throws {
+        guard !isDemo else { return }
         let id = UUID().uuidString
         let path = "couples/\(cid)/voiceNotes/\(id).m4a"
         let meta = StorageMetadata()
@@ -415,11 +428,13 @@ final class CoupleStore: ObservableObject {
     }
 
     func deleteVoiceNote(_ note: VoiceNote) async {
+        guard !isDemo else { return }
         try? await root.collection("voiceNotes").document(note.id).delete()
         try? await Storage.storage().reference(withPath: note.path).delete()
     }
 
     func play(_ note: VoiceNote) async {
+        guard !isDemo else { return }
         let audio = AudioService.shared
         if audio.playingID == note.id { audio.stopPlayback(); return }
         guard let url = try? await MediaCache.file(path: note.path) else { return }
@@ -436,6 +451,7 @@ final class CoupleStore: ObservableObject {
     }
 
     func saveNote(text: String, day: String) async {
+        guard !isDemo else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let ref = root.collection("notes").document("\(day)_\(me)")
         if trimmed.isEmpty {
@@ -453,10 +469,12 @@ final class CoupleStore: ObservableObject {
         guard var member = myMember else { return }
         change(&member)
         members[me] = member
+        guard !isDemo else { return }
         root.collection("members").document(me).setData(member.firestoreData)
     }
 
     func setPhoto(_ image: UIImage) async throws {
+        guard !isDemo else { return }
         guard let packed = image.jpeg(maxSide: 600), let current = myMember else { return }
         let meta = StorageMetadata()
         meta.contentType = "image/jpeg"
@@ -467,6 +485,7 @@ final class CoupleStore: ObservableObject {
     }
 
     func setCountdown(date: Date?, title: String) {
+        guard !isDemo else { return }
         root.updateData([
             "meetDate": date.map { Timestamp(date: $0) } ?? NSNull(),
             "meetTitle": String(title.prefix(60)),

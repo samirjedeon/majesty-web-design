@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # only to save simulator screenshots back to this branch
 
 concurrency:
   group: onlyus-build-${{ github.ref }}
@@ -38,9 +38,48 @@ jobs:
           set -o pipefail
           xcodebuild build \
             -project OnlyUs.xcodeproj -scheme OnlyUs -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
             -skipPackagePluginValidation -skipMacroValidation \
             CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
             > build.log 2>&1 || { tools/collect_errors.sh build.log; tail -n 40 build.log; exit 1; }
           grep -E "warning: .*OnlyUs/(App|Shared|Widgets|NotificationService)" build.log | sort -u | head -n 40 || true
           echo "BUILD SUCCEEDED"
+      - name: Run the app in the Simulator and capture each screen
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          phones=[x for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')]
+          pick=[x for x in phones if 'Pro' in x['name'] and 'Max' not in x['name']] or phones
+          print(pick[-1]['udid'])")
+          echo "Simulator: $device"
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl status_bar "$device" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+          app=build/Build/Products/Debug-iphonesimulator/OnlyUs.app
+          bundle=$(grep -E '^APP_BUNDLE_ID' Config.xcconfig | sed 's/.*= *//')
+          xcrun simctl install "$device" "$app"
+          mkdir -p screenshots
+          shoot() { # name, appearance, extra launch arguments…
+            name=$1; look=$2; shift 2
+            xcrun simctl ui "$device" appearance "$look"
+            xcrun simctl terminate "$device" "$bundle" 2>/dev/null || true
+            xcrun simctl launch "$device" "$bundle" -demo "$@"
+            sleep 7
+            xcrun simctl io "$device" screenshot "screenshots/$name.png"
+          }
+          shoot 1-home light -demoTab home
+          shoot 2-heartbeat-together light -demoTab home -demoHold
+          shoot 3-love light -demoTab love
+          shoot 4-wake light -demoTab wake
+          shoot 5-us light -demoTab us
+          shoot 6-home-dark dark -demoTab home
+          shoot 7-wake-dark dark -demoTab wake
+          ls -la screenshots
+      - name: Save screenshots to the branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f screenshots
+          git commit -m "OnlyUs: simulator screenshots [skip ci]" || exit 0
+          git push origin "HEAD:${GITHUB_REF_NAME}"

@@ -33,6 +33,14 @@ final class Session: ObservableObject {
     private lazy var functions = Functions.functions()
 
     private init() {
+        if DemoMode.isOn {
+            uid = "me"
+            name = "Samir"
+            store = DemoMode.makeStore()
+            selectedTab = DemoMode.tab
+            phase = .paired
+            return
+        }
         FirebaseBoot.ensure()
         authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             Task { @MainActor in self?.authChanged(user) }
@@ -134,6 +142,7 @@ final class Session: ObservableObject {
     }
 
     func signOut() {
+        guard !DemoMode.isOn else { return }
         let ref = userRef
         store?.setActive(false)
         Task {
@@ -156,6 +165,7 @@ final class Session: ObservableObject {
     // MARK: Profile & device
 
     func saveName(_ newName: String) async {
+        guard !DemoMode.isOn else { return }
         let trimmed = String(newName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
         guard !trimmed.isEmpty, let userRef else { return }
         do {
@@ -179,6 +189,7 @@ final class Session: ObservableObject {
     }
 
     func requestNotificationPermission() async {
+        guard !DemoMode.isOn else { return }
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
         UIApplication.shared.registerForRemoteNotifications()
     }
@@ -191,6 +202,7 @@ final class Session: ObservableObject {
     }
 
     private func run(_ work: @escaping () async throws -> Void) async {
+        guard !DemoMode.isOn else { return }
         busy = true
         defer { busy = false }
         do { try await work() } catch { errorMessage = error.localizedDescription }

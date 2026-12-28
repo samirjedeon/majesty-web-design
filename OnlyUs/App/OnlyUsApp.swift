@@ -31,6 +31,7 @@ struct OnlyUsApp: App {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, MessagingDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        if DemoMode.isOn { return true }
         FirebaseBoot.ensure()
         UNUserNotificationCenter.current().delegate = self
         Messaging.messaging().delegate = self
@@ -51,6 +52,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// armed without her touching the phone.
     func application(_ application: UIApplication,
                      didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        if DemoMode.isOn { return .noData }
         await BackgroundSync.handle(userInfo)
         return .newData
     }

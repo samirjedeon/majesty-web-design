@@ -40,7 +40,7 @@ struct WakeView: View {
                 .disabled(blockedReason != nil)
                 .opacity(blockedReason == nil ? 1 : 0.5)
 
-                if !AlarmService.isAuthorized {
+                if !AlarmService.isAuthorized, !store.isDemo {
                     permissionCard
                 }
 
