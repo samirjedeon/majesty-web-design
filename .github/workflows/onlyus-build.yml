@@ -83,3 +83,24 @@ jobs:
           git add -f screenshots
           git commit -m "OnlyUs: simulator screenshots [skip ci]" || exit 0
           git push origin "HEAD:${GITHUB_REF_NAME}"
+      - name: Build the free preview app for a real iPhone (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project OnlyUs.xcodeproj -scheme OnlyUs -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build-device \
+            -skipPackagePluginValidation -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" PREVIEW_BUILD=YES \
+            > device.log 2>&1 || { tools/collect_errors.sh device.log; tail -n 40 device.log; exit 1; }
+          rm -rf ipa && mkdir -p ipa/Payload
+          cp -R build-device/Build/Products/Release-iphoneos/OnlyUs.app ipa/Payload/
+          # The preview has no backend, so the widget and notification extensions are left out.
+          rm -rf ipa/Payload/OnlyUs.app/PlugIns
+          (cd ipa && zip -qry ../OnlyUs-preview.ipa Payload)
+          ls -la OnlyUs-preview.ipa
+      - name: Attach the preview app to this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: OnlyUs-preview
+          path: OnlyUs/OnlyUs-preview.ipa
+          retention-days: 30

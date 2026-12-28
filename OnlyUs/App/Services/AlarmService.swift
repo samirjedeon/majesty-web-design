@@ -135,11 +135,13 @@ enum AlarmSync {
     static func acknowledge(_ alarmID: String) async {
         AlarmService.stop(id: alarmID)
         AlarmService.cancel(id: alarmID)
+        guard !DemoMode.isOn else { return }
         guard Auth.auth().currentUser != nil, let ref = ref(alarmID) else { return }
         try? await ref.updateData(["status": DeliveryStatus.acknowledged.rawValue, "ackAt": FieldValue.serverTimestamp()])
     }
 
     static func mark(_ alarmID: String, cid: String? = nil, _ status: DeliveryStatus, stamp: String? = nil, reason: String? = nil) async {
+        guard !DemoMode.isOn else { return }
         guard Auth.auth().currentUser != nil, let ref = ref(alarmID, cid: cid) else { return }
         var data: [String: Any] = ["status": status.rawValue]
         if let stamp { data[stamp] = FieldValue.serverTimestamp() }

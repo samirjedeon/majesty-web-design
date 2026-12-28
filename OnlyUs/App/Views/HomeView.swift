@@ -29,6 +29,8 @@ struct HomeView: View {
                 )
                 .padding(.top, 8)
 
+                if DemoMode.isPreviewBuild { PreviewNote(text: "Preview with sample data. Nothing here is sent anywhere.") }
+
                 HStack(spacing: 14) {
                     Avatar(name: store.myName, path: store.avatarPath(store.me), version: store.myMember?.photoVersion ?? 0)
                     (Text(store.myName) + Text(" & ").italic().foregroundStyle(Palette.accent) + Text(store.partnerName))

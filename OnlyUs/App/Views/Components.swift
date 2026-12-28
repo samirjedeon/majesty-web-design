@@ -60,6 +60,19 @@ struct PulseRings: View {
     }
 }
 
+/// Shown only in the free preview build.
+struct PreviewNote: View {
+    let text: String
+    var body: some View {
+        Label(text, systemImage: "eye")
+            .font(.footnote)
+            .foregroundStyle(Palette.sub)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(Palette.blush.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
 /// A small green dot + label shown when both people are in the app.
 struct LivePill: View {
     let text: String

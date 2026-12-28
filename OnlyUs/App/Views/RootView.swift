@@ -281,6 +281,7 @@ struct MainTabs: View {
             WakeRingView(store: store, alarm: alarm)
         }
         .onChange(of: session.selectedTab) { _, _ in Haptics.shared.select() }
+        .onAppear { if store.isDemo { store.setActive(true) } }
         .task {
             await session.requestNotificationPermission()
         }

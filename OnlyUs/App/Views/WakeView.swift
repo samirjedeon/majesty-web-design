@@ -29,6 +29,10 @@ struct WakeView: View {
                 ScreenTitle(title: "Wake \(store.partnerName)", subtitle: "A real alarm on their iPhone, set by you.")
                     .padding(.top, 8)
 
+                if DemoMode.isPreviewBuild {
+                    PreviewNote(text: "Preview: alarms you set here ring on this iPhone, so you can hear exactly what Maryana would.")
+                }
+
                 wakeNowCard
 
                 Button {

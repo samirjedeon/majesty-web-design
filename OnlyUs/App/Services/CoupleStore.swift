@@ -188,7 +188,6 @@ final class CoupleStore: ObservableObject {
 
     /// Called as the app enters / leaves the foreground.
     func setActive(_ active: Bool) {
-        guard !isDemo else { return }
         appActive = active
         pulse?.invalidate()
         pulse = nil
@@ -238,6 +237,19 @@ final class CoupleStore: ObservableObject {
             Haptics.shared.heartbeat()
             if !partnerPresent { sendEvent(type: "heartbeat", throttle: 60) }
         }
+        if isDemo {
+            // Preview: the sample partner joins in after a moment.
+            if on {
+                Task {
+                    try? await Task.sleep(for: .seconds(1.6))
+                    guard holding else { return }
+                    partnerLive.holding = true
+                    checkSync()
+                }
+            } else {
+                partnerLive.holding = false
+            }
+        }
         checkSync()
     }
 
@@ -276,9 +288,20 @@ final class CoupleStore: ObservableObject {
         Haptics.shared.love(kind)
         AudioService.shared.playBundled(kind.sound)
         outgoing = kind
+        if isDemo, let partnerUid {
+            // Preview: show what receiving one feels like.
+            Task {
+                try? await Task.sleep(for: .seconds(4.5))
+                incomingQueue.append(LoveEvent(id: UUID().uuidString, data: [
+                    "type": "love", "kind": kind.rawValue, "from": partnerUid, "to": me, "status": "seen",
+                ]))
+                presentNextIncoming()
+            }
+        }
     }
 
     private func processIncomingEvents() {
+        guard !isDemo else { return }
         for e in events where e.to == me && e.status != .seen && e.status != .held {
             let ref = root.collection("events").document(e.id)
             if appActive {
@@ -318,7 +341,11 @@ final class CoupleStore: ObservableObject {
     // MARK: Alarms
 
     func createAlarm(fireAt: Date, instant: Bool, label: String, sound: String, voiceFile: URL?) async throws {
-        guard let partnerUid, !isDemo else { return }
+        guard let partnerUid else { return }
+        if isDemo {
+            try await previewAlarm(fireAt: fireAt, instant: instant, label: label, sound: sound, partnerUid: partnerUid)
+            return
+        }
         let id = UUID().uuidString
         var data: [String: Any] = [
             "from": me, "to": partnerUid, "status": DeliveryStatus.sent.rawValue,
@@ -337,15 +364,46 @@ final class CoupleStore: ObservableObject {
         try await root.collection("alarms").document(id).setData(data)
     }
 
+    /// Preview only: the alarm is armed on this iPhone, so it can be heard for real.
+    private func previewAlarm(fireAt: Date, instant: Bool, label: String, sound: String, partnerUid: String) async throws {
+        let chosen = AlarmSound(rawValue: sound)?.rawValue ?? AlarmSound.sunrise.rawValue
+        var alarm = WakeAlarm(id: UUID().uuidString, data: [
+            "from": partnerUid, "to": me, "instant": instant, "label": label, "sound": chosen, "status": "scheduled",
+        ])
+        alarm.fireAt = fireAt
+        if instant {
+            try? await Task.sleep(for: .seconds(2))
+            alarm.status = .ringing
+            alarms.insert(alarm, at: 0)
+            ringing = alarm
+            return
+        }
+        guard await AlarmService.requestAuthorization() else { throw PreviewError.alarmsNotAllowed }
+        try await AlarmService.arm(alarm, at: fireAt, fromName: partnerName, cid: cid)
+        alarms.insert(alarm, at: 0)
+    }
+
+    enum PreviewError: LocalizedError {
+        case alarmsNotAllowed
+        var errorDescription: String? { "Allow alarms for OnlyUs in iOS Settings to try this." }
+    }
+
     func cancelAlarm(_ alarm: WakeAlarm) {
-        guard !isDemo else { return }
+        if isDemo {
+            AlarmService.cancel(id: alarm.id)
+            alarms.removeAll { $0.id == alarm.id }
+            return
+        }
         root.collection("alarms").document(alarm.id)
             .updateData(["status": DeliveryStatus.cancelled.rawValue, "cancelledAt": FieldValue.serverTimestamp()])
     }
 
     /// "I'm Awake" from inside the app.
     func acknowledge(_ alarm: WakeAlarm) {
-        guard !isDemo else { return }
+        if isDemo, let i = alarms.firstIndex(where: { $0.id == alarm.id }) {
+            alarms[i].status = .acknowledged
+            alarms[i].ackAt = Date()
+        }
         if ringing?.id == alarm.id { ringing = nil }
         AudioService.shared.stopPlayback()
         Haptics.shared.success()

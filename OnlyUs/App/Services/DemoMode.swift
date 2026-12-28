@@ -5,7 +5,9 @@ import Foundation
 /// `-demo` argument fills the app with sample data and talks to no backend.
 /// It can't be switched on from inside the app.
 enum DemoMode {
-    static let isOn = ProcessInfo.processInfo.arguments.contains("-demo")
+    /// A build made for trying the app on one iPhone with no account or backend.
+    static let isPreviewBuild = (Bundle.main.object(forInfoDictionaryKey: "PreviewBuild") as? String) == "YES"
+    static let isOn = isPreviewBuild || ProcessInfo.processInfo.arguments.contains("-demo")
 
     static func value(_ flag: String) -> String? {
         let args = ProcessInfo.processInfo.arguments
