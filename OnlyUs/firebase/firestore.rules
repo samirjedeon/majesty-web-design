@@ -1,0 +1,122 @@
+rules_version = '2';
+// OnlyUs — every document belongs to exactly one couple, and only that
+// couple's two members can read it. Pairing itself (who is in a couple) is
+// only ever changed by Cloud Functions, never by a client.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function couple(cid) { return get(/databases/$(database)/documents/couples/$(cid)).data; }
+    function isMember(cid) { return signedIn() && uid() in couple(cid).members; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    // A message from me to the other member of this couple, stamped by the server.
+    function fromMeToPartner(cid) {
+      return isMember(cid)
+        && request.resource.data.from == uid()
+        && request.resource.data.to != uid()
+        && request.resource.data.to in couple(cid).members
+        && request.resource.data.status == 'sent'
+        && request.resource.data.createdAt == request.time;
+    }
+
+    // Own account record. coupleId / pendingCoupleId are server-owned.
+    match /users/{userId} {
+      allow read: if signedIn() && uid() == userId;
+      allow create: if signedIn() && uid() == userId
+        && request.resource.data.keys().hasOnly(['name', 'fcmToken', 'tz', 'updatedAt']);
+      allow update: if signedIn() && uid() == userId
+        && changed().hasOnly(['name', 'fcmToken', 'tz', 'updatedAt']);
+    }
+
+    // Invitation codes are looked up only by Cloud Functions.
+    match /invites/{code} { allow read, write: if false; }
+
+    match /couples/{cid} {
+      allow read: if signedIn()
+        && (uid() in resource.data.members || resource.data.pendingUid == uid());
+      // Members may only edit the shared countdown.
+      allow update: if signedIn() && uid() in resource.data.members
+        && changed().hasOnly(['meetDate', 'meetTitle']);
+      allow create, delete: if false;
+
+      // Each person's profile and their own permission controls.
+      match /members/{memberId} {
+        allow read: if isMember(cid);
+        allow create, update: if isMember(cid) && uid() == memberId
+          && request.resource.data.keys().hasOnly(
+               ['name', 'photoVersion', 'mutedUntil', 'allowWake', 'quietLove', 'allowHeartbeat', 'updatedAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 40;
+      }
+
+      // Love taps, heartbeats, and "new voice note / photo / note" pings.
+      match /events/{eventId} {
+        allow read: if isMember(cid);
+        allow create: if fromMeToPartner(cid)
+          && request.resource.data.type in ['love', 'heartbeat', 'sync', 'voice', 'photo', 'note']
+          && request.resource.data.keys().hasOnly(['type', 'kind', 'from', 'to', 'status', 'createdAt', 'text'])
+          && (!('text' in request.resource.data) || request.resource.data.text.size() <= 500);
+        // Only the receiver advances delivery state.
+        allow update: if isMember(cid) && resource.data.to == uid()
+          && changed().hasOnly(['status', 'deliveredAt', 'seenAt'])
+          && request.resource.data.status in ['delivered', 'seen'];
+        allow delete: if false;
+      }
+
+      // Wake-up alarms one member sets for the other.
+      match /alarms/{alarmId} {
+        allow read: if isMember(cid);
+        allow create: if fromMeToPartner(cid)
+          && request.resource.data.fireAt is timestamp
+          && request.resource.data.instant is bool
+          && request.resource.data.keys().hasOnly(
+               ['from', 'to', 'status', 'createdAt', 'fireAt', 'instant', 'label', 'sound', 'voicePath']);
+        allow update: if isMember(cid) && (
+          // Receiver's phone reports what actually happened on it.
+          (resource.data.to == uid()
+            && changed().hasOnly(['status', 'deliveredAt', 'scheduledAt', 'ringingAt', 'ackAt', 'failReason'])
+            && request.resource.data.status in ['delivered', 'scheduled', 'ringing', 'acknowledged', 'failed'])
+          // Sender can only cancel.
+          || (resource.data.from == uid()
+            && changed().hasOnly(['status', 'cancelledAt'])
+            && request.resource.data.status == 'cancelled'
+            && resource.data.status != 'acknowledged'));
+        allow delete: if false;
+      }
+
+      match /memories/{memoryId} {
+        allow read: if isMember(cid);
+        allow create: if isMember(cid) && request.resource.data.by == uid();
+        allow update: if isMember(cid) && resource.data.by == uid() && changed().hasOnly(['caption']);
+        allow delete: if isMember(cid) && resource.data.by == uid();
+      }
+
+      match /voiceNotes/{noteId} {
+        allow read: if isMember(cid);
+        allow create: if isMember(cid) && request.resource.data.by == uid();
+        allow update: if isMember(cid) && resource.data.by != uid() && changed().hasOnly(['playedAt']);
+        allow delete: if isMember(cid) && resource.data.by == uid();
+      }
+
+      // Daily notes written for the other person, one per author per day.
+      match /notes/{noteId} {
+        allow read: if isMember(cid);
+        allow create, update: if isMember(cid) && request.resource.data.by == uid()
+          && noteId == request.resource.data.day + '_' + uid()
+          && request.resource.data.text is string && request.resource.data.text.size() <= 500;
+        allow delete: if isMember(cid) && resource.data.by == uid();
+      }
+
+      // Presence + press-and-hold heartbeat state.
+      match /live/{memberId} {
+        allow read: if isMember(cid);
+        allow write: if isMember(cid) && uid() == memberId;
+      }
+
+      // Delivery-receipt tokens: server only.
+      match /receipts/{id} { allow read, write: if false; }
+    }
+  }
+}

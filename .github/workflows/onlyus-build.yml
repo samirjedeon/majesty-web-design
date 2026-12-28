@@ -1,0 +1,46 @@
+# Compiles OnlyUs on a cloud Mac to prove the code builds. No Apple account
+# or secrets needed; nothing is signed or uploaded.
+name: OnlyUs · build check
+
+on:
+  push:
+    paths:
+      - 'OnlyUs/**'
+      - '.github/workflows/onlyus-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: onlyus-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: OnlyUs
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Use placeholder Firebase config (compile only)
+        run: cp tools/GoogleService-Info.placeholder.plist Resources/GoogleService-Info.plist
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Build for the iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project OnlyUs.xcodeproj -scheme OnlyUs -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -skipPackagePluginValidation -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            > build.log 2>&1 || { tools/collect_errors.sh build.log; tail -n 40 build.log; exit 1; }
+          grep -E "warning: .*OnlyUs/(App|Shared|Widgets|NotificationService)" build.log | sort -u | head -n 40 || true
+          echo "BUILD SUCCEEDED"

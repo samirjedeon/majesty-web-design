@@ -1,0 +1,7 @@
+// The two values that are yours. Change them once, here.
+//
+// APP_BUNDLE_ID  must be unique on Apple's side — keep it in reverse-domain form.
+// TEAM_ID        is the 10-character Team ID from developer.apple.com › Membership.
+//                (The TestFlight workflow overrides it from the APPLE_TEAM_ID secret.)
+APP_BUNDLE_ID = app.onlyus.samirmaryana
+TEAM_ID =
