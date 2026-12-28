@@ -104,3 +104,10 @@ jobs:
           name: OnlyUs-preview
           path: OnlyUs/OnlyUs-preview.ipa
           retention-days: 30
+      - name: Save the preview app to the branch (only when asked)
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[preview]')
+        run: |
+          mkdir -p preview && cp OnlyUs-preview.ipa preview/
+          git add -f preview/OnlyUs-preview.ipa
+          git commit -m "OnlyUs: preview app [skip ci]" || exit 0
+          git push origin "HEAD:${GITHUB_REF_NAME}"
